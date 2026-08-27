@@ -342,6 +342,37 @@ class TestXRFAnalysis(unittest.TestCase):
         self.assertNotIn('folder1/SUMA_AUTO', espectros_reales)
         print("[TEST] Exclusión de sumas en exportaciones Excel validada con éxito.")
 
+    def test_cascada_calculo_offset_y_normalizacion(self):
+        # Simular procesamiento de datos en cascada
+        s1 = np.array([10.0, 50.0, 20.0])
+        s2 = np.array([5.0, 100.0, 15.0])
+        
+        # Modo Cuentas Netas con offset
+        max_global = max(np.max(s1), np.max(s2))
+        self.assertEqual(max_global, 100.0)
+        
+        offset_pct = 0.5
+        step_size = offset_pct * max_global # 50.0
+        
+        s1_cascada = s1 + (0 * step_size)
+        s2_cascada = s2 + (1 * step_size)
+        
+        np.testing.assert_array_equal(s1_cascada, [10.0, 50.0, 20.0])
+        np.testing.assert_array_equal(s2_cascada, [55.0, 150.0, 65.0])
+        
+        # Modo Normalizado (0-100%)
+        s1_norm = (s1 / np.max(s1)) * 100.0
+        s2_norm = (s2 / np.max(s2)) * 100.0
+        
+        self.assertAlmostEqual(np.max(s1_norm), 100.0)
+        self.assertAlmostEqual(np.max(s2_norm), 100.0)
+        
+        step_norm = offset_pct * 100.0 # 50.0
+        s2_norm_cascada = s2_norm + (1 * step_norm)
+        self.assertAlmostEqual(np.max(s2_norm_cascada), 150.0)
+        print("[TEST] Lógica matemática de cascada y normalización validada con éxito.")
+
 if __name__ == '__main__':
     unittest.main()
+
 

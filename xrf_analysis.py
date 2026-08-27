@@ -248,6 +248,28 @@ class XRFProcessorGUI:
             spine.set_color(self.BORDER)
         self.ax_pca.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
         
+        # Matplotlib figures - Cascada
+        if hasattr(self, 'fig_cascada'):
+            self.fig_cascada.set_facecolor(self.BG_PANEL)
+            self.ax_cascada.set_facecolor(self.BG_CARD)
+            self.ax_cascada.xaxis.label.set_color(self.FG_MUTED)
+            self.ax_cascada.yaxis.label.set_color(self.FG_MUTED)
+            self.ax_cascada.title.set_color(self.FG_MAIN)
+            self.ax_cascada.tick_params(colors=self.FG_MUTED, which='both')
+            for spine in self.ax_cascada.spines.values():
+                spine.set_color(self.BORDER)
+            self.ax_cascada.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
+            try:
+                self.toolbar_cascada.config(background=self.BG_PANEL)
+                for button in self.toolbar_cascada.winfo_children():
+                    try:
+                        button.config(background=self.BG_PANEL, foreground=self.FG_MAIN)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            self.canvas_cascada.draw()
+
         # Toolbar matplotlib config
         try:
             self.toolbar.config(background=self.BG_PANEL)
@@ -664,7 +686,154 @@ class XRFProcessorGUI:
         except Exception:
             pass
 
-        # Pestaña 2: Tabla de Elementos Detectados (Análisis Cuantitativo)
+        # Pestaña 2: Comparador en Cascada (Visualización Offset de Muestras)
+        self.tab_cascada = ttk.Frame(self.notebook)
+        self.notebook.add(self.tab_cascada, text="🪜 Comparador en Cascada")
+        self.tab_cascada.rowconfigure(2, weight=1)
+        self.tab_cascada.columnconfigure(0, weight=1)
+
+        lbl_info_cascada = ttk.Label(
+            self.tab_cascada,
+            text="Visualización Comparativa en Cascada (Desplazamiento Vertical para Comparar Muestras):",
+            font=("Helvetica", 10, "bold"),
+            padding=(10, 8, 10, 4)
+        )
+        lbl_info_cascada.grid(row=0, column=0, sticky="w")
+
+        self.toolbar_frame_cascada = ttk.Frame(self.tab_cascada)
+        self.toolbar_frame_cascada.grid(row=1, column=0, sticky="ew", padx=10)
+
+        self.fig_cascada = Figure(figsize=(7, 5), dpi=100, facecolor=self.BG_PANEL)
+        self.ax_cascada = self.fig_cascada.add_subplot(111)
+        self.ax_cascada.set_facecolor(self.BG_CARD)
+        self.ax_cascada.set_title("Comparación Espectral XRF en Cascada", color=self.FG_MAIN, weight='bold')
+        self.ax_cascada.set_xlabel("Energía (keV)", color=self.FG_MUTED)
+        self.ax_cascada.set_ylabel("Cuentas / Nivel de Cascada", color=self.FG_MUTED)
+        self.ax_cascada.tick_params(colors=self.FG_MUTED, which='both')
+        for spine in self.ax_cascada.spines.values():
+            spine.set_color(self.BORDER)
+        self.ax_cascada.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
+
+        self.canvas_cascada = FigureCanvasTkAgg(self.fig_cascada, master=self.tab_cascada)
+        self.canvas_cascada.get_tk_widget().grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 5))
+
+        self.toolbar_cascada = NavigationToolbar2Tk(self.canvas_cascada, self.toolbar_frame_cascada)
+        self.toolbar_cascada.update()
+
+        self.btn_copiar_cascada = ttk.Button(
+            self.toolbar_frame_cascada,
+            text="📋 Copiar Imagen al Portapapeles",
+            command=lambda: self.copiar_grafica_portapapeles(self.fig_cascada),
+            style='Theme.TButton'
+        )
+        self.btn_copiar_cascada.pack(side=tk.LEFT, padx=10, pady=2)
+
+        try:
+            self.toolbar_cascada.config(background=self.BG_PANEL)
+            for button in self.toolbar_cascada.winfo_children():
+                try:
+                    button.config(background=self.BG_PANEL, foreground=self.FG_MAIN)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        # Panel de Parámetros y Configuración de Cascada
+        self.frame_controles_cascada = ttk.LabelFrame(self.tab_cascada, text=" Parámetros de Visualización en Cascada ", padding=8)
+        self.frame_controles_cascada.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
+
+        frame_top_ctrls = ttk.Frame(self.frame_controles_cascada)
+        frame_top_ctrls.pack(fill=tk.X, expand=True, pady=(0, 5))
+
+        ttk.Label(frame_top_ctrls, text="Muestras:").pack(side=tk.LEFT, padx=(5, 2))
+        self.var_cascada_origen = tk.StringVar(value="Todas las Muestras")
+        self.combo_cascada_origen = ttk.Combobox(
+            frame_top_ctrls,
+            textvariable=self.var_cascada_origen,
+            values=["Todas las Muestras", "Solo Selección del Árbol"],
+            state="readonly",
+            width=22
+        )
+        self.combo_cascada_origen.pack(side=tk.LEFT, padx=(2, 12))
+        self.combo_cascada_origen.bind("<<ComboboxSelected>>", lambda e: self.actualizar_grafica_cascada())
+
+        ttk.Label(frame_top_ctrls, text="Modo de Escala:").pack(side=tk.LEFT, padx=(5, 2))
+        self.var_cascada_modo = tk.StringVar(value="🪜 Cascada (Cuentas Netas)")
+        self.combo_cascada_modo = ttk.Combobox(
+            frame_top_ctrls,
+            textvariable=self.var_cascada_modo,
+            values=[
+                "🪜 Cascada (Cuentas Netas)",
+                "📊 Cascada Normalizada (0 a 100%)",
+                "📏 Piso Cero y=0 (Superposición)"
+            ],
+            state="readonly",
+            width=28
+        )
+        self.combo_cascada_modo.pack(side=tk.LEFT, padx=(2, 12))
+        self.combo_cascada_modo.bind("<<ComboboxSelected>>", lambda e: self.actualizar_grafica_cascada())
+
+        ttk.Label(frame_top_ctrls, text="Separación:").pack(side=tk.LEFT, padx=(5, 2))
+        self.var_cascada_offset = tk.DoubleVar(value=0.45)
+        self.slider_cascada_offset = ttk.Scale(
+            frame_top_ctrls,
+            from_=0.05,
+            to=1.50,
+            variable=self.var_cascada_offset,
+            orient=tk.HORIZONTAL,
+            length=120,
+            command=lambda v: self.actualizar_grafica_cascada()
+        )
+        self.slider_cascada_offset.pack(side=tk.LEFT, padx=(2, 10))
+
+        frame_bottom_ctrls = ttk.Frame(self.frame_controles_cascada)
+        frame_bottom_ctrls.pack(fill=tk.X, expand=True, pady=(2, 0))
+
+        self.var_cascada_snip = tk.BooleanVar(value=True)
+        chk_snip = ttk.Checkbutton(
+            frame_bottom_ctrls,
+            text="✂️ Sustraer Fondo (SNIP)",
+            variable=self.var_cascada_snip,
+            command=self.actualizar_grafica_cascada
+        )
+        chk_snip.pack(side=tk.LEFT, padx=(5, 10))
+
+        self.var_cascada_nombres = tk.BooleanVar(value=True)
+        chk_nombres = ttk.Checkbutton(
+            frame_bottom_ctrls,
+            text="🏷️ Nombres de Muestra",
+            variable=self.var_cascada_nombres,
+            command=self.actualizar_grafica_cascada
+        )
+        chk_nombres.pack(side=tk.LEFT, padx=10)
+
+        self.var_cascada_lineas_ref = tk.BooleanVar(value=True)
+        chk_lineas_ref = ttk.Checkbutton(
+            frame_bottom_ctrls,
+            text="🎯 Proyectar Líneas de Elementos",
+            variable=self.var_cascada_lineas_ref,
+            command=self.actualizar_grafica_cascada
+        )
+        chk_lineas_ref.pack(side=tk.LEFT, padx=10)
+
+        self.var_cascada_etiquetas_picos = tk.BooleanVar(value=False)
+        chk_etiquetas_picos_cascada = ttk.Checkbutton(
+            frame_bottom_ctrls,
+            text="🔍 Etiquetas de Elementos en Picos",
+            variable=self.var_cascada_etiquetas_picos,
+            command=self.actualizar_grafica_cascada
+        )
+        chk_etiquetas_picos_cascada.pack(side=tk.LEFT, padx=10)
+
+        btn_actualizar_cascada = ttk.Button(
+            frame_bottom_ctrls,
+            text="🔄 Actualizar",
+            command=self.actualizar_grafica_cascada,
+            style='Theme.TButton'
+        )
+        btn_actualizar_cascada.pack(side=tk.RIGHT, padx=5)
+
+        # Pestaña 3: Tabla de Elementos Detectados (Análisis Cuantitativo)
         self.tab_cuantitativo = ttk.Frame(self.notebook)
         self.notebook.add(self.tab_cuantitativo, text="Análisis Cuantitativo")
         self.tab_cuantitativo.rowconfigure(1, weight=3)
@@ -1004,11 +1173,15 @@ class XRFProcessorGUI:
     def on_element_toggle(self):
         # Redibujar la gráfica para incluir/quitar líneas de referencia
         self.on_tree_select(None)
+        if hasattr(self, 'ax_cascada'):
+            self.actualizar_grafica_cascada()
 
     def on_tab_changed(self, event):
-        # Si entramos a la pestaña de PCA, refrescar automáticamente
-        selected_tab = self.notebook.index(self.notebook.select())
-        if selected_tab == 2:
+        # Refrescar automáticamente según la pestaña seleccionada
+        tab_text = self.notebook.tab(self.notebook.select(), "text")
+        if "Cascada" in tab_text:
+            self.actualizar_grafica_cascada()
+        elif "PCA" in tab_text:
             self.graficar_pca()
 
     def toggle_procesamiento(self):
@@ -1041,6 +1214,18 @@ class XRFProcessorGUI:
         self.ax.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
         self.canvas.draw()
         
+        if hasattr(self, 'ax_cascada'):
+            self.ax_cascada.clear()
+            self.ax_cascada.set_facecolor(self.BG_CARD)
+            self.ax_cascada.set_title("Comparación Espectral XRF en Cascada", color=self.FG_MAIN, weight='bold')
+            self.ax_cascada.set_xlabel("Energía (keV)", color=self.FG_MUTED)
+            self.ax_cascada.set_ylabel("Cuentas / Nivel de Cascada", color=self.FG_MUTED)
+            self.ax_cascada.tick_params(colors=self.FG_MUTED, which='both')
+            for spine in self.ax_cascada.spines.values():
+                spine.set_color(self.BORDER)
+            self.ax_cascada.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
+            self.canvas_cascada.draw()
+
         self.ax_pca.clear()
         self.ax_pca.set_facecolor(self.BG_CARD)
         self.ax_pca.set_title("PCA - Huella Química de los Espectros", color=self.FG_MAIN, weight='bold')
@@ -1678,8 +1863,19 @@ class XRFProcessorGUI:
         if not selected_items:
             return
             
-        item_id = selected_items[0]
-        espectros_a_graficar = self.obtener_espectros_recursivos(item_id)
+        espectros_a_graficar = []
+        for item_id in selected_items:
+            espectros_a_graficar.extend(self.obtener_espectros_recursivos(item_id))
+            
+        # Eliminar duplicados manteniendo el orden de selección
+        seen = set()
+        espectros_unicos = []
+        for nombre, esp in espectros_a_graficar:
+            k = id(esp)
+            if k not in seen:
+                seen.add(k)
+                espectros_unicos.append((nombre, esp))
+        espectros_a_graficar = espectros_unicos
         
         self.ax.clear()
         
@@ -1789,7 +1985,8 @@ class XRFProcessorGUI:
                 else:
                     self.ax.plot(df['Energia_keV'], df['Cuentas'], linewidth=1.0, label=label, alpha=0.8)
             
-            nombre_nodo = self.file_tree.item(item_id, "text").replace("📁 ", "").replace("📊 ", "")
+            primer_item = selected_items[0]
+            nombre_nodo = self.file_tree.item(primer_item, "text").replace("📁 ", "").replace("📊 ", "")
             if len(espectros_a_graficar) == 1:
                 meta = espectros_a_graficar[0][1]['metadata']
                 self.ax.set_title(f"Espectro: {meta['nombre_archivo']} (T: {meta['live_time']:.1f}s)")
@@ -1843,6 +2040,240 @@ class XRFProcessorGUI:
                 text.set_color(self.FG_MAIN)
                 
         self.canvas.draw()
+
+        # Si la pestaña activa es Cascada o el origen es por selección, actualizarla
+        if hasattr(self, 'ax_cascada'):
+            try:
+                selected_tab_text = self.notebook.tab(self.notebook.select(), "text")
+                if "Cascada" in selected_tab_text or self.var_cascada_origen.get() == "Solo Selección del Árbol":
+                    self.actualizar_grafica_cascada()
+            except Exception:
+                pass
+
+    def actualizar_grafica_cascada(self):
+        """
+        Grafica los espectros seleccionados en forma de cascada escalonada (waterfall plot)
+        con desplazamiento vertical (offset), sustracción de fondo SNIP y proyección
+        de líneas elementales cruzadas.
+        """
+        if not hasattr(self, 'ax_cascada'):
+            return
+            
+        self.ax_cascada.clear()
+        
+        # Obtener rango máximo de energía seleccionado
+        rango_max = self.obtener_rango_max()
+        
+        # Determinar espectros a graficar
+        espectros_a_graficar = []
+        origen = self.var_cascada_origen.get() if hasattr(self, 'var_cascada_origen') else "Todas las Muestras"
+        
+        if origen == "Solo Selección del Árbol":
+            selected_items = self.file_tree.selection()
+            for item_id in selected_items:
+                espectros_a_graficar.extend(self.obtener_espectros_recursivos(item_id))
+        else:
+            # Todas las muestras cargadas
+            for item_id, esp in self.espectros_datos.items():
+                if esp.get('datos') is not None:
+                    nombre = self.file_tree.item(item_id, "text") if self.file_tree.exists(item_id) else esp.get('metadata', {}).get('nombre_archivo', 'Muestra')
+                    espectros_a_graficar.append((nombre, esp))
+                    
+        # Excluir espectros de suma y duplicados
+        espectros_filtrados = []
+        seen = set()
+        for nombre, esp in espectros_a_graficar:
+            if esp.get('datos') is None:
+                continue
+            meta = esp.get('metadata', {})
+            is_suma = meta.get('es_suma', False) or esp.get('nombre_archivo', '').startswith('SUMA_') or 'espectro suma' in nombre.lower()
+            if not is_suma:
+                esp_id = id(esp)
+                if esp_id not in seen:
+                    seen.add(esp_id)
+                    espectros_filtrados.append((nombre, esp))
+                    
+        # Orden natural por número en el nombre
+        import re
+        def natural_sort_key(item):
+            nombre, _ = item
+            match = re.search(r'\d+', nombre)
+            return (int(match.group()) if match else 0, nombre)
+            
+        espectros_filtrados.sort(key=natural_sort_key)
+        
+        if not espectros_filtrados:
+            self.ax_cascada.set_facecolor(self.BG_CARD)
+            self.ax_cascada.text(
+                0.5, 0.5, 
+                "No hay muestras seleccionadas para mostrar en cascada.\nSelecciona una o más muestras o cambia a 'Todas las Muestras'.",
+                horizontalalignment='center', verticalalignment='center', transform=self.ax_cascada.transAxes,
+                fontsize=11, style='italic', color=self.FG_MUTED
+            )
+            self.ax_cascada.set_xlabel("Energía (keV)", color=self.FG_MUTED)
+            self.ax_cascada.set_ylabel("Cuentas / Nivel de Cascada", color=self.FG_MUTED)
+            self.ax_cascada.set_xlim(0, rango_max)
+            self.ax_cascada.tick_params(colors=self.FG_MUTED, which='both')
+            for spine in self.ax_cascada.spines.values():
+                spine.set_color(self.BORDER)
+            self.ax_cascada.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
+            self.canvas_cascada.draw()
+            return
+
+        modo = self.var_cascada_modo.get() if hasattr(self, 'var_cascada_modo') else "🪜 Cascada (Cuentas Netas)"
+        offset_pct = float(self.var_cascada_offset.get()) if hasattr(self, 'var_cascada_offset') else 0.45
+        sustraer_snip = self.var_cascada_snip.get() if hasattr(self, 'var_cascada_snip') else True
+        mostrar_nombres = self.var_cascada_nombres.get() if hasattr(self, 'var_cascada_nombres') else True
+        etiquetar_picos = self.var_cascada_etiquetas_picos.get() if hasattr(self, 'var_cascada_etiquetas_picos') else False
+
+        # Paleta de 15 colores nítidos y distintivos
+        colores = [
+            '#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', 
+            '#06b6d4', '#ec4899', '#14b8a6', '#f97316', '#6366f1',
+            '#84cc16', '#e11d48', '#0284c7', '#d97706', '#9333ea'
+        ]
+
+        # Procesar datos y fondos
+        datos_procesados = []
+        max_global_counts = 1.0
+        
+        for nombre, esp in espectros_filtrados:
+            df = esp['datos']
+            x = df['Energia_keV'].values
+            y = df['Cuentas'].values
+            
+            if sustraer_snip:
+                fondo = lectura_espectros.calcular_fondo_snip(y)
+                y_net = np.maximum(0, y - fondo)
+            else:
+                fondo = np.zeros_like(y)
+                y_net = y.copy()
+                
+            max_y = float(np.max(y_net)) if len(y_net) > 0 else 1.0
+            if max_y > max_global_counts:
+                max_global_counts = max_y
+                
+            nombre_clean = nombre.replace("📊 ", "").replace("📁 ", "")
+            datos_procesados.append({
+                'nombre': nombre_clean,
+                'x': x,
+                'y': y,
+                'y_net': y_net,
+                'fondo': fondo,
+                'max_y': max_y
+            })
+
+        # Configurar paso de separación y etiqueta del eje Y
+        if "Normalizada" in modo:
+            step_size = offset_pct * 100.0
+            y_axis_label = "Intensidad Normalizada (0 a 100%) + Nivel Cascada"
+        elif "Piso Cero" in modo:
+            step_size = 0.0
+            y_axis_label = "Cuentas Netas (U.A.)" if sustraer_snip else "Cuentas Brutas (U.A.)"
+        else: # "Cuentas Netas"
+            step_size = offset_pct * max_global_counts
+            y_axis_label = "Cuentas Netas + Nivel Cascada (U.A.)" if sustraer_snip else "Cuentas Brutas + Nivel Cascada (U.A.)"
+
+        for i, item in enumerate(datos_procesados):
+            x = item['x']
+            y_net = item['y_net']
+            c = colores[i % len(colores)]
+            offset = i * step_size
+            
+            if "Normalizada" in modo:
+                y_norm = (y_net / item['max_y']) * 100.0 if item['max_y'] > 0 else y_net
+                y_plot = y_norm + offset
+                label_txt = f"{item['nombre']} (máx: {item['max_y']:.0f} cts)"
+            elif "Piso Cero" in modo:
+                y_plot = y_net
+                label_txt = f"{item['nombre']} ({item['max_y']:.0f} cts)"
+            else:
+                y_plot = y_net + offset
+                label_txt = f"{item['nombre']} (+{offset:.0f})"
+
+            # Trazar espectro
+            self.ax_cascada.plot(x, y_plot, label=label_txt, color=c, linewidth=1.3, alpha=0.9)
+            
+            # Dibujar línea base horizontal si estamos en modo cascada
+            if step_size > 0:
+                self.ax_cascada.axhline(offset, color=c, linestyle=':', linewidth=0.7, alpha=0.4)
+                if mostrar_nombres:
+                    self.ax_cascada.text(
+                        0.2, 
+                        offset + (step_size * 0.08 if "Normalizada" in modo else step_size * 0.05),
+                        item['nombre'],
+                        color=c,
+                        fontsize=8,
+                        fontweight='bold',
+                        verticalalignment='bottom'
+                    )
+
+            # Etiquetar picos elementales si la casilla está marcada
+            if etiquetar_picos:
+                picos = lectura_espectros.buscar_picos(x, item['y'], item['fondo'])
+                for p in picos:
+                    if p['elemento']:
+                        p_energy = p['energia_kev']
+                        if p_energy <= rango_max:
+                            idx_c = np.abs(x - p_energy).argmin()
+                            y_peak_val = y_plot[idx_c]
+                            elem_str = p['elemento'].split('(')[1].split(')')[0] if '(' in str(p['elemento']) else str(p['elemento'])
+                            self.ax_cascada.text(
+                                p_energy,
+                                y_peak_val + (step_size * 0.04 if step_size > 0 else max_global_counts * 0.02),
+                                elem_str,
+                                color=c,
+                                fontsize=7,
+                                rotation=90,
+                                verticalalignment='bottom',
+                                horizontalalignment='center',
+                                fontweight='bold'
+                            )
+
+        # Proyectar líneas de referencia elementales si está activo
+        if hasattr(self, 'var_cascada_lineas_ref') and self.var_cascada_lineas_ref.get():
+            y_lim_top = self.ax_cascada.get_ylim()[1]
+            for el, var in self.elementos_var.items():
+                if var.get():
+                    for key, val in lectura_espectros.XRF_ELEMENTS.items():
+                        if key.startswith(f"{el}_") or key == el:
+                            energy, line, label = val
+                            if energy <= rango_max:
+                                self.ax_cascada.axvline(x=energy, color='gray', linestyle=':', linewidth=0.9, alpha=0.7)
+                                self.ax_cascada.text(
+                                    energy, 
+                                    y_lim_top * 0.98, 
+                                    f"{el} {line}", 
+                                    color=self.FG_MUTED, 
+                                    fontsize=7, 
+                                    rotation=90, 
+                                    verticalalignment='top', 
+                                    horizontalalignment='right'
+                                )
+
+        self.ax_cascada.set_facecolor(self.BG_CARD)
+        self.ax_cascada.set_title(f"Comparación Espectral XRF en Cascada ({len(datos_procesados)} muestras)", color=self.FG_MAIN, weight='bold')
+        self.ax_cascada.set_xlabel("Energía (keV)", color=self.FG_MUTED, weight='bold')
+        self.ax_cascada.set_ylabel(y_axis_label, color=self.FG_MUTED, weight='bold')
+        self.ax_cascada.set_xlim(0, rango_max)
+        self.ax_cascada.tick_params(colors=self.FG_MUTED, which='both')
+        self.ax_cascada.xaxis.label.set_color(self.FG_MUTED)
+        self.ax_cascada.yaxis.label.set_color(self.FG_MUTED)
+        for spine in self.ax_cascada.spines.values():
+            spine.set_color(self.BORDER)
+        self.ax_cascada.grid(True, linestyle="--", alpha=0.15, color=self.FG_MUTED)
+        
+        # Leyenda solo si no son demasiadas muestras
+        if len(datos_procesados) <= 15:
+            legend = self.ax_cascada.legend(fontsize=8, loc='upper right')
+            if legend:
+                legend.get_frame().set_facecolor(self.BG_PANEL)
+                legend.get_frame().set_edgecolor(self.BORDER)
+                for text in legend.get_texts():
+                    text.set_color(self.FG_MAIN)
+            
+        self.fig_cascada.tight_layout()
+        self.canvas_cascada.draw()
 
     def graficar_pca(self):
         # Filtrar espectros que realmente tengan datos cargados en memoria (excluyendo espectros suma)
@@ -2148,11 +2579,12 @@ class XRFProcessorGUI:
                     self.on_tree_select(None)
                 return
 
-    def copiar_grafica_portapapeles(self):
+    def copiar_grafica_portapapeles(self, target_fig=None):
         """
-        Copia la figura actual del espectro (self.fig) al portapapeles del sistema operativo
-        para que pueda pegarse directamente (Ctrl+V) en Word, PowerPoint, WhatsApp, etc., sin necesidad de guardar un archivo.
+        Copia la figura actual del espectro o de cascada al portapapeles del sistema operativo
+        para que pueda pegarse directamente (Ctrl+V) en Word, PowerPoint, WhatsApp, etc.
         """
+        figura = target_fig if target_fig is not None else self.fig
         try:
             import io
             import os
@@ -2162,7 +2594,7 @@ class XRFProcessorGUI:
 
             # Guardar el gráfico actual a un buffer de memoria en formato PNG de alta resolución
             buf = io.BytesIO()
-            self.fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+            figura.savefig(buf, format='png', dpi=150, bbox_inches='tight')
             buf.seek(0)
             img = Image.open(buf)
 
