@@ -2561,18 +2561,32 @@ class XRFProcessorGUI:
             return
             
         try:
-            # Crear DataFrame consolidado para Datos Brutos (Canales de Energía vs Cuentas)
-            primer_id = list(self.espectros_datos.keys())[0]
-            df_base = self.espectros_datos[primer_id]['datos'][['Energia_keV']].copy()
-            
+            # Filtrar únicamente espectros reales de muestra (sin sumas)
+            espectros_reales = {}
             for item_id, esp in self.espectros_datos.items():
+                if esp.get('datos') is None:
+                    continue
+                meta = esp.get('metadata', {})
+                is_suma = meta.get('es_suma', False) or item_id.endswith('/SUMA_AUTO') or esp.get('nombre_archivo', '').startswith('SUMA_')
+                if not is_suma:
+                    espectros_reales[item_id] = esp
+
+            if not espectros_reales:
+                messagebox.showwarning("Advertencia", "No hay espectros individuales válidos para exportar.")
+                return
+
+            # Crear DataFrame consolidado para Datos Brutos (Canales de Energía vs Cuentas)
+            primer_id = list(espectros_reales.keys())[0]
+            df_base = espectros_reales[primer_id]['datos'][['Energia_keV']].copy()
+            
+            for item_id, esp in espectros_reales.items():
                 nombre_col = self.file_tree.item(item_id, "text").replace("📊 ", "")
                 df_base[nombre_col] = esp['datos']['Cuentas']
             
             summary_rows = []
             peaks_rows = []
             
-            for item_id, esp in self.espectros_datos.items():
+            for item_id, esp in espectros_reales.items():
                 nombre_clean = self.file_tree.item(item_id, "text").replace("📊 ", "")
                 df = esp['datos']
                 meta = esp['metadata']
@@ -2697,17 +2711,20 @@ class XRFProcessorGUI:
             bold_font = Font(name='Segoe UI', size=10, bold=True)
             regular_font = Font(name='Segoe UI', size=10)
             
-            # Separar espectros reales y sumas
+            # Filtrar únicamente espectros reales de muestra (sin sumas)
             espectros_reales = []
-            espectros_sumas = []
-            
             for item_id, esp in self.espectros_datos.items():
-                is_suma = esp.get('metadata', {}).get('es_suma', False)
-                if is_suma:
-                    espectros_sumas.append((item_id, esp))
-                else:
+                if esp.get('datos') is None:
+                    continue
+                meta = esp.get('metadata', {})
+                is_suma = meta.get('es_suma', False) or item_id.endswith('/SUMA_AUTO') or esp.get('nombre_archivo', '').startswith('SUMA_')
+                if not is_suma:
                     espectros_reales.append((item_id, esp))
                     
+            if not espectros_reales:
+                messagebox.showwarning("Advertencia", "No hay espectros individuales válidos para exportar.")
+                return
+
             # Ordenar espectros reales por número ascendente en su nombre
             def obtener_numero_nombre(item):
                 item_id, _ = item
@@ -2717,18 +2734,8 @@ class XRFProcessorGUI:
                 
             espectros_reales.sort(key=obtener_numero_nombre)
             
-            # Ordenar sumas alfabéticamente por su nombre
-            def obtener_nombre_limpio(item):
-                item_id, _ = item
-                return self.file_tree.item(item_id, "text").replace("📊 ", "")
-                
-            espectros_sumas.sort(key=obtener_nombre_limpio)
-            
-            # Unir las listas, reales primero y sumas al final
-            espectros_ordenados = espectros_reales + espectros_sumas
-            
-            # Recorrer cada espectro cargado en orden
-            for item_id, esp in espectros_ordenados:
+            # Recorrer cada espectro real cargado en orden
+            for item_id, esp in espectros_reales:
                 nombre_clean = self.file_tree.item(item_id, "text").replace("📊 ", "")
                 df = esp['datos']
                 meta = esp['metadata']
@@ -2843,29 +2850,6 @@ class XRFProcessorGUI:
                 # Cargar imagen en openpyxl e insertarla en la celda E2 (dejando D como espaciado)
                 img = Image(img_buf)
                 ws.add_image(img, 'E2')
-                
-                # Si es una hoja de suma, agregar la tabla de archivos utilizados en la columna E debajo del gráfico
-                is_suma = esp.get('metadata', {}).get('es_suma', False)
-                if is_suma:
-                    cell_title = ws.cell(row=27, column=5, value="Archivos Utilizados") # Columna E, Fila 27
-                    cell_title.font = header_font
-                    cell_title.fill = header_fill
-                    
-                    folder_id = os.path.dirname(item_id)
-                    children = self.file_tree.get_children(folder_id)
-                    archivos_utilizados = []
-                    for child in children:
-                        if child in self.espectros_datos:
-                            child_esp = self.espectros_datos[child]
-                            if not child_esp.get('metadata', {}).get('es_suma', False):
-                                name = self.file_tree.item(child, "text").replace("📊 ", "")
-                                archivos_utilizados.append(name)
-                                
-                    for idx, name in enumerate(archivos_utilizados):
-                        cell_file = ws.cell(row=28 + idx, column=5, value=name)
-                        cell_file.font = regular_font
-                        
-                    ws.column_dimensions['E'].width = 35
                 
             wb.save(ruta_guardar)
             messagebox.showinfo("Éxito", f"Reporte completo con gráficas exportado correctamente en:\n{ruta_guardar}")

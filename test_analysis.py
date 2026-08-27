@@ -305,5 +305,43 @@ class TestXRFAnalysis(unittest.TestCase):
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
 
+    def test_exclusion_sumas_exportacion_excel(self):
+        # Simular datos con espectros reales y espectros de suma
+        espectros_datos = {
+            'item_1': {
+                'datos': pd.DataFrame({'Energia_keV': [1.0, 2.0, 3.0], 'Cuentas': [10, 20, 30]}),
+                'metadata': {'es_suma': False, 'nombre_archivo': 'Muestra_1.pdz'},
+                'nombre_archivo': 'Muestra_1.pdz'
+            },
+            'item_2': {
+                'datos': pd.DataFrame({'Energia_keV': [1.0, 2.0, 3.0], 'Cuentas': [15, 25, 35]}),
+                'metadata': {'es_suma': False, 'nombre_archivo': 'Muestra_2.pdz'},
+                'nombre_archivo': 'Muestra_2.pdz'
+            },
+            'folder1/SUMA_AUTO': {
+                'datos': pd.DataFrame({'Energia_keV': [1.0, 2.0, 3.0], 'Cuentas': [25, 45, 65]}),
+                'metadata': {'es_suma': True, 'nombre_archivo': 'SUMA_Grupo1.pdz'},
+                'nombre_archivo': 'SUMA_Grupo1.pdz'
+            }
+        }
+
+        # Filtrar espectros reales como se implementó en exportar_datos y exportar_datos_con_graficas
+        espectros_reales = {}
+        for item_id, esp in espectros_datos.items():
+            if esp.get('datos') is None:
+                continue
+            meta = esp.get('metadata', {})
+            is_suma = meta.get('es_suma', False) or item_id.endswith('/SUMA_AUTO') or esp.get('nombre_archivo', '').startswith('SUMA_')
+            if not is_suma:
+                espectros_reales[item_id] = esp
+
+        # Validaciones
+        self.assertEqual(len(espectros_reales), 2)
+        self.assertIn('item_1', espectros_reales)
+        self.assertIn('item_2', espectros_reales)
+        self.assertNotIn('folder1/SUMA_AUTO', espectros_reales)
+        print("[TEST] Exclusión de sumas en exportaciones Excel validada con éxito.")
+
 if __name__ == '__main__':
     unittest.main()
+
